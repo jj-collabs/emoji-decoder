@@ -1,8 +1,8 @@
 # Emoji Decoder Live
 
-A multiplayer emoji guessing game for team calls. One person hosts and shares
-their screen; everyone else joins from any browser with a 4-letter code.
-No accounts or sign-in.
+A multiplayer emoji guessing game for team calls. One person hosts (and plays
+too) while sharing their screen; everyone else joins from any browser with a
+4-letter code. Each game plays up to 12 Movie and Saying puzzles.
 
 ## Deploy on Render
 
@@ -12,21 +12,23 @@ No accounts or sign-in.
    - Start command: `node server.js`
    The blueprint also creates a Postgres database and sets `DATABASE_URL`,
    which the all-time leaderboard uses.
-3. Open the `.onrender.com` URL. Share that URL with your team.
+3. Add environment variables in Render for PIN recovery delivery:
+   - **Email (Resend):** set `RESEND_API_KEY` (and `RESEND_FROM` once your domain is verified in Resend; defaults to `Emoji Decoder <onboarding@resend.dev>`).
+   - **Text / SMS (Twilio, optional):** set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM`.
+4. Open the `.onrender.com` URL. Share that URL with your team.
 
 ## Names and the all-time leaderboard
 
-The first time a player joins with a name, they choose a 4–12 digit PIN to
-lock that name to themselves, and receive a one-time recovery code
-(`XXXX-XXXX-XXXX`). After that, they can join with their name and PIN from any
-browser or device, so nobody else can play as, or score under, their name. Only
-salted `scrypt` hashes of the PIN and recovery code are stored.
+The first time a player hosts or joins with a name, they choose a 4–12 digit PIN
+and add an email address or phone number for PIN recovery. After that, they can
+play under their name from any browser or device using their name and PIN. Only
+a salted `scrypt` hash of the PIN is stored.
 
-If a player forgets their PIN, they can use **Forgot PIN?** on the home screen
-with their name and recovery code to set a new PIN. Resetting a PIN rotates
-the recovery code and issues a new one-time code. Names that were claimed with
-the earlier device-key version of this app (without a recovery code) can't be
-used with this version.
+If a player forgets their PIN, they choose **Forgot PIN?** on the home screen.
+Only then does the server generate a one-time recovery code (`XXXX-XXXX`, valid
+for 15 minutes) and send it to their saved email (via Resend) or phone number
+(via Twilio). Names claimed with an older version without a recovery contact
+can't be used with this version.
 
 Points, wins and games played are saved per name when a game ends, and the
 top 10 shows on the home screen and the end-of-game screen. Games where nobody
