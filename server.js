@@ -1,6 +1,7 @@
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto");
 const { WebSocketServer } = require("ws");
 const PUZZLES = require("./puzzles.json");
+const MAX_PUZZLES = 12;
 const PORT = process.env.PORT || 3000;
 const html = fs.readFileSync(path.join(__dirname, "public", "index.html"));
 
@@ -226,8 +227,8 @@ function pub(r) {
 }
 function bcast(r) {
   const s = pub(r);
-  send(r.host, s);
-  for (const p of r.players.values()) send(p.ws, s);
+  if (r.host) send(r.host, s);
+  for (const p of r.players.values()) if (p.ws && p.ws !== r.host) send(p.ws, s);
 }
 function startPuzzle(r) {
   clearTimeout(r.timer);
@@ -260,16 +261,25 @@ wss.on("connection", (ws, req) => {
     const r = ws.room;
 
     if (m.t === "host") {
+      const n = clean(m.name);
+      if (!n) return send(ws, { t: "error", msg: "Enter your name." });
+      const auth = await authName(ws, n, String(m.pin || "").trim());
+      if (auth.err) return send(ws, { t: "error", msg: auth.err });
+      if (ws.readyState !== 1) return;
       const code = newCode(), token = crypto.randomBytes(12).toString("hex");
-      const room = { code, token, host: ws, secs: 45, phase: "lobby", deck: shuffle(PUZZLES), i: 0, endsAt: 0, hinted: false, winner: null, feed: [], players: new Map(), timer: null, closeTimer: null };
-      rooms.set(code, room); ws.room = room; ws.role = "host";
-      send(ws, { t: "hosted", code, token }); bcast(room);
+      const key = n.toLowerCase(), p = { n: claims.get(key).n, p: 0, ws, last: 0 };
+      const room = { code, token, host: ws, hostKey: key, secs: 45, phase: "lobby", deck: shuffle(PUZZLES).slice(0, MAX_PUZZLES), i: 0, endsAt: 0, hinted: false, winner: null, feed: [], players: new Map([[key, p]]), timer: null, closeTimer: null };
+      rooms.set(code, room); ws.room = room; ws.role = "host"; ws.player = p;
+      send(ws, auth.recovery ? { t: "hosted", code, token, name: p.n, recovery: auth.recovery } : { t: "hosted", code, token, name: p.n });
+      bcast(room);
     } else if (m.t === "resume") {
       const room = rooms.get(String(m.code || "").toUpperCase());
       if (!room || room.token !== m.token) return send(ws, { t: "closed" });
       clearTimeout(room.closeTimer);
       room.host = ws; ws.room = room; ws.role = "host";
-      send(ws, { t: "hosted", code: room.code, token: room.token }); bcast(room);
+      const p = room.players.get(room.hostKey);
+      if (p) { p.ws = ws; ws.player = p; }
+      send(ws, { t: "hosted", code: room.code, token: room.token, name: p ? p.n : "" }); bcast(room);
     } else if (m.t === "join") {
       const room = rooms.get(String(m.code || "").toUpperCase()), n = clean(m.name);
       if (!room) return send(ws, { t: "error", msg: "No game with that code. Check the host’s screen." });
@@ -293,9 +303,10 @@ wss.on("connection", (ws, req) => {
       p.last = Date.now();
       if (isCorrect(String(m.text || "").slice(0, 80), r.deck[r.i][1])) reveal(r, p);
       else { r.feed.push(p.n + " tried a guess"); bcast(r); }
+    } else if (m.t === "hint" && r && (ws.player || r.host === ws) && r.phase === "play") {
+      if (!r.hinted) { r.hinted = true; r.feed.push((ws.player ? ws.player.n : "Host") + " showed the hint"); bcast(r); }
     } else if (r && r.host === ws) {
       if (m.t === "start" && r.phase === "lobby" && r.players.size) { r.secs = Math.min(120, Math.max(15, parseInt(m.secs) || 45)); startPuzzle(r); }
-      else if (m.t === "hint" && r.phase === "play") { r.hinted = true; bcast(r); }
       else if (m.t === "reveal") reveal(r, null);
       else if (m.t === "next" && r.phase === "reveal") { r.i++; if (r.i >= r.deck.length) endGame(r); else startPuzzle(r); }
       else if (m.t === "end") endGame(r);
@@ -304,7 +315,9 @@ wss.on("connection", (ws, req) => {
   ws.on("close", () => {
     const r = ws.room; if (!r) return;
     if (ws.role === "host" && r.host === ws) {
-      r.host = null; bcast(r);
+      r.host = null;
+      if (ws.player && ws.player.ws === ws) ws.player.ws = null;
+      bcast(r);
       r.closeTimer = setTimeout(() => {
         clearTimeout(r.timer); recordGame(r);
         for (const p of r.players.values()) send(p.ws, { t: "closed" });
