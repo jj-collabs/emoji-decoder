@@ -211,10 +211,7 @@ function drawHost(val,foc){
   if(S.phase==="play")guessControls(cardEl,val,foc);
   app.appendChild(cardEl);
   var c=el("div","row center");c.style.marginBottom="16px";
-  if(S.phase==="play"){
-    var rb=el("button","primary","Reveal answer");rb.onclick=function(){send({t:"reveal"})};
-    c.appendChild(rb);
-  }else{
+  if(S.phase!=="play"){
     var nx=el("button","primary",S.i+1>=S.total?"Finish game":"Next puzzle");nx.onclick=function(){send({t:"next"})};c.appendChild(nx);
   }
   var en=el("button",0,"End game");en.onclick=function(){send({t:"end"})};c.appendChild(en);

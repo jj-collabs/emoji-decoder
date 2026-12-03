@@ -102,6 +102,15 @@ function endGame(r) { clearTimeout(r.timer); r.phase = "end"; recordGame(r); bca
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^the/, "");
 const clean = n => String(n || "").replace(/\s+/g, " ").trim().slice(0, 20);
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+let bag = [];
+function drawDeck() {
+  const n = Math.min(MAX_PUZZLES, PUZZLES.length);
+  if (bag.length < n) {
+    const rest = new Set(bag);
+    bag = bag.concat(shuffle(PUZZLES.filter(p => !rest.has(p))));
+  }
+  return bag.splice(0, n);
+}
 function lev(a, b) {
   const m = Array.from({ length: a.length + 1 }, (_, i) => [i]);
   for (let j = 1; j <= b.length; j++) m[0][j] = j;
@@ -175,7 +184,7 @@ wss.on("connection", (ws, req) => {
       if (ws.readyState !== 1) return;
       const code = newCode(), token = crypto.randomBytes(12).toString("hex");
       const key = n.toLowerCase(), p = { n: claims.get(key).n, p: 0, ws, last: 0 };
-      const room = { code, token, host: ws, hostKey: key, secs: 45, phase: "lobby", deck: shuffle(PUZZLES).slice(0, MAX_PUZZLES), i: 0, endsAt: 0, hinted: false, winner: null, feed: [], players: new Map([[key, p]]), timer: null, closeTimer: null };
+      const room = { code, token, host: ws, hostKey: key, secs: 45, phase: "lobby", deck: drawDeck(), i: 0, endsAt: 0, hinted: false, winner: null, feed: [], players: new Map([[key, p]]), timer: null, closeTimer: null };
       rooms.set(code, room); ws.room = room; ws.role = "host"; ws.player = p;
       send(ws, { t: "hosted", code, token, name: p.n });
       bcast(room);
@@ -218,7 +227,6 @@ wss.on("connection", (ws, req) => {
       if (!r.hinted) { r.hinted = true; r.feed.push((ws.player ? ws.player.n : "Host") + " showed the hint"); bcast(r); }
     } else if (r && r.host === ws) {
       if (m.t === "start" && r.phase === "lobby" && r.players.size) { r.secs = Math.min(120, Math.max(15, parseInt(m.secs) || 45)); startPuzzle(r); }
-      else if (m.t === "reveal") reveal(r, null);
       else if (m.t === "next" && r.phase === "reveal") { r.i++; if (r.i >= r.deck.length) endGame(r); else startPuzzle(r); }
       else if (m.t === "end") endGame(r);
     }
