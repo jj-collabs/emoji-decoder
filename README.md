@@ -12,34 +12,23 @@ too) while sharing their screen; everyone else joins from any browser with a
    - Start command: `node server.js`
    The blueprint also creates a Postgres database and sets `DATABASE_URL`,
    which the all-time leaderboard uses.
-3. Add environment variables in Render for PIN recovery delivery:
-   - **Email (Resend):** set `RESEND_API_KEY` (and `RESEND_FROM` once your domain is verified in Resend; defaults to `Emoji Decoder <onboarding@resend.dev>`).
-   - **Text / SMS (Twilio, optional):** set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM`.
-4. Open the `.onrender.com` URL. Share that URL with your team.
+3. Open the `.onrender.com` URL. Share that URL with your team.
 
 ## Names and the all-time leaderboard
 
-The first time a player hosts or joins with a name, they choose a 4–12 digit PIN
-and add an email address or phone number for PIN recovery. After that, they can
-play under their name from any browser or device using their name and PIN. Only
-a salted `scrypt` hash of the PIN is stored.
-
-If a player forgets their PIN, they choose **Forgot PIN?** on the home screen.
-Only then does the server generate a one-time recovery code (`XXXX-XXXX`, valid
-for 15 minutes) and send it to their saved email (via Resend) or phone number
-(via Twilio). Names claimed with an older version without a recovery contact
-can't be used with this version.
+Players host or join simply by entering a name (no accounts, PINs, or recovery
+codes). If a name is already taken in the current game, the player is asked to
+use another name.
 
 Points, wins and games played are saved per name when a game ends, and the
 top 10 shows on the home screen and the end-of-game screen. Games where nobody
 scored aren't counted.
 
 **The leaderboard can't be reset from the app.** Storage is append-only: the app
-only ever inserts rows (including PIN resets in `pin_resets` / `resets.jsonl`),
-there is no reset endpoint or button, a corrupt data file stops the server from
-starting instead of being replaced by an empty board, and in Postgres the
-`players`, `pin_resets` and `results` tables have triggers that reject UPDATE,
-DELETE and TRUNCATE. Totals are calculated from the saved game results.
+only ever inserts rows, there is no reset endpoint or button, a corrupt data
+file stops the server from starting instead of being replaced by an empty board,
+and in Postgres the `players` and `results` tables have triggers that reject
+UPDATE, DELETE and TRUNCATE. Totals are calculated from the saved game results.
 
 What this can't stop: anyone with access to your Render account or database can
 still drop the triggers, delete the database or edit it directly.
@@ -52,7 +41,7 @@ Storage options on Render (free web services lose local files on every restart):
   to keep it.
 - **Paid web service with a disk:** attach a disk, set `DATA_DIR` to its mount
   path, and remove `DATABASE_URL`.
-- Running locally saves to `./data/` (`players.jsonl`, `resets.jsonl`, `results.jsonl`).
+- Running locally saves to `./data/` (`players.jsonl`, `results.jsonl`).
 
 ## Run locally
 

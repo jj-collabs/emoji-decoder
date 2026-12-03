@@ -44,8 +44,8 @@ input{font:inherit;width:100%;padding:10px 12px;border-radius:10px;border:2px so
 <body>
 <main id="app"></main>
 <script>
-var ws=null,role=null,me="",myPin="",code="",token="",S=null,recvAt=0,lastKey="",lastGuess=0,note="",offline=false,retry=null;
-var draftCode="",draftName="",landMode="join",lastForm="join",resetStage="request",contactPrompt=null;
+var ws=null,role=null,me="",code="",token="",S=null,recvAt=0,lastKey="",lastGuess=0,note="",offline=false,retry=null;
+var draftCode="",draftName="",lastForm="join";
 var app=document.getElementById("app");
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
 function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
@@ -60,15 +60,12 @@ function open(onopen){
     else{note="Couldn’t reach the server. Try again in a moment.";landing()}
   };
 }
-function reconnect(){open(function(){send(role==="host"?{t:"resume",code:code,token:token}:{t:"join",code:code,name:me,pin:myPin})})}
-function reset(msg){clearTimeout(retry);role=null;myPin="";contactPrompt=null;S=null;lastKey="";note=msg||"";if(ws){ws.onclose=null;ws.close()}ws=null;landing()}
+function reconnect(){open(function(){send(role==="host"?{t:"resume",code:code,token:token}:{t:"join",code:code,name:me,token:token})})}
+function reset(msg){clearTimeout(retry);role=null;token="";S=null;lastKey="";note=msg||"";if(ws){ws.onclose=null;ws.close()}ws=null;landing()}
 
 function onmsg(m){
-  if(m.t==="hosted"){role="host";code=m.code;token=m.token;contactPrompt=null;if(m.name)me=m.name}
-  else if(m.t==="joined"){role="player";contactPrompt=null}
-  else if(m.t==="need_contact"){contactPrompt={action:m.action,name:m.name,type:"email",value:""};note="";if(ws){ws.onclose=null;ws.close()}ws=null;landing()}
-  else if(m.t==="forgot_sent"){draftName=m.name;resetStage="verify";lastForm="reset";note="Recovery code sent to your saved "+(m.channel==="email"?"email":"phone number")+". Enter it below within 15 minutes.";if(ws){ws.onclose=null;ws.close()}ws=null;landing()}
-  else if(m.t==="reset_ok"){draftName=m.name;landMode="join";resetStage="request";lastForm="join";note="PIN updated for "+m.name+"! Enter your new PIN to join or host.";if(ws){ws.onclose=null;ws.close()}ws=null;landing()}
+  if(m.t==="hosted"){role="host";code=m.code;token=m.token;if(m.name)me=m.name}
+  else if(m.t==="joined"){role="player";if(m.token)token=m.token;if(m.name)me=m.name}
   else if(m.t==="error"){if(role){reset(m.msg);return}note=m.msg;if(ws){ws.onclose=null;ws.close()}ws=null;landing()}
   else if(m.t==="closed"){reset("That game has ended.")}
   else if(m.t==="state"){S=m;recvAt=Date.now();var k=JSON.stringify(Object.assign({},m,{left:0}))+offline;if(k!==lastKey){lastKey=k;draw()}}
@@ -90,43 +87,6 @@ function allTime(){
   return p;
 }
 
-function contactSection(panel,stEl,submitLabel,onSubmit){
-  panel.appendChild(el("p","muted","“"+contactPrompt.name+"” is a new name. Choose how to receive a recovery code if you ever forget your PIN:"));
-  var tog=el("div","row");tog.style.marginBottom="10px";
-  var eb=el("button",contactPrompt.type==="email"?"primary":"","Email");
-  var sb=el("button",contactPrompt.type==="sms"?"primary":"","Text (SMS)");
-  var ci=el("input");
-  function syncType(){
-    eb.className=contactPrompt.type==="email"?"primary":"";
-    sb.className=contactPrompt.type==="sms"?"primary":"";
-    ci.type=contactPrompt.type==="email"?"email":"tel";
-    ci.placeholder=contactPrompt.type==="email"?"you@example.com":"+1 555 123 4567";
-    ci.setAttribute("aria-label",contactPrompt.type==="email"?"Email address":"Phone number");
-  }
-  eb.onclick=function(){contactPrompt.type="email";syncType();ci.focus()};
-  sb.onclick=function(){contactPrompt.type="sms";syncType();ci.focus()};
-  ci.value=contactPrompt.value||"";
-  ci.oninput=function(){contactPrompt.value=ci.value};
-  syncType();
-  var go=function(){
-    var v=ci.value.trim();contactPrompt.value=v;
-    if(contactPrompt.type==="email"){
-      if(!v||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){stEl.textContent="Enter a valid email address.";return}
-    }else{
-      var ph=v.replace(/[\s()-]/g,"");
-      if(!/^\+[1-9]\d{7,14}$/.test(ph)){stEl.textContent="Enter a phone number with country code (e.g. +15551234567).";return}
-    }
-    onSubmit(contactPrompt.type,v);
-  };
-  onEnter(ci,go);
-  var brow=el("div","row");
-  var ok=el("button","primary",submitLabel);ok.onclick=go;
-  var cx=el("button",0,"Cancel");cx.onclick=function(){contactPrompt=null;note="";landing()};
-  brow.appendChild(ok);brow.appendChild(cx);
-  tog.appendChild(eb);tog.appendChild(sb);
-  panel.appendChild(tog);panel.appendChild(ci);panel.appendChild(brow);
-}
-
 function landing(){
   app.textContent="";
   app.appendChild(el("h1",0,"Emoji Decoder Live"));
@@ -135,110 +95,37 @@ function landing(){
   var st=el("div","status");if(lastForm!=="host")st.textContent=note;
   var ni=null,hni=null;
   var host=el("div","panel");host.appendChild(el("h2",0,"Host a game"));
-  if(contactPrompt&&contactPrompt.action==="host"){
-    contactSection(host,hst,"Confirm & Create game",function(ct,cv){
-      lastForm="host";note="";hst.textContent="Creating game…";
-      open(function(){send({t:"host",name:contactPrompt.name,pin:myPin,contactType:ct,contact:cv})});
-    });
-  }else{
-    hni=el("input");hni.placeholder="Your name";hni.maxLength=20;hni.value=draftName;hni.setAttribute("aria-label","Host name");
-    hni.oninput=function(){draftName=hni.value;if(ni)ni.value=hni.value};
-    var hpi=el("input");hpi.type="password";hpi.inputMode="numeric";hpi.placeholder="PIN (4–12 digits)";hpi.maxLength=12;hpi.autocomplete="off";hpi.setAttribute("aria-label","Host PIN");
-    var submitHost=function(){
-      var n=hni.value.replace(/\s+/g," ").trim(),p=hpi.value.trim();
-      draftName=n;if(ni)ni.value=n;
-      if(!n){hst.textContent="Enter your name.";return}
-      if(!/^\d{4,12}$/.test(p)){hst.textContent="Enter a 4–12 digit PIN.";return}
-      me=n;myPin=p;lastForm="host";note="";hst.textContent="Checking name…";
-      open(function(){send({t:"host",name:n,pin:p})});
-    };
-    onEnter(hni,submitHost);onEnter(hpi,submitHost);
-    var hrow=el("div","row");
-    var hb=el("button","primary","Create game");hb.onclick=submitHost;
-    var hfg=el("button",0,"Forgot PIN?");hfg.onclick=function(){landMode="reset";resetStage="request";lastForm="reset";contactPrompt=null;note="";landing()};
-    hrow.appendChild(hb);hrow.appendChild(hfg);
-    host.appendChild(hni);host.appendChild(hpi);
-    host.appendChild(el("p","muted","You’ll host and play too. New name? You’ll add an email or phone number for PIN recovery."));
-    host.appendChild(hrow);
-  }
-  host.appendChild(hst);app.appendChild(host);
-  if(landMode==="reset"){
-    var rp=el("div","panel");rp.appendChild(el("h2",0,resetStage==="verify"?"Enter recovery code":"Reset a forgotten PIN"));
-    var rni=el("input");rni.placeholder="Your name";rni.maxLength=20;rni.value=draftName;rni.setAttribute("aria-label","Your name");
-    rni.oninput=function(){draftName=rni.value;if(hni)hni.value=rni.value};
-    rp.appendChild(rni);
-    if(resetStage==="request"){
-      rp.appendChild(el("p","muted","We’ll send a recovery code to the email or phone number saved for your name."));
-      var sendCode=function(){
-        var n=rni.value.replace(/\s+/g," ").trim();
-        draftName=n;if(hni)hni.value=n;
-        if(!n){st.textContent="Enter your name.";return}
-        lastForm="reset";note="";st.textContent="Sending recovery code…";
-        open(function(){send({t:"forgot",name:n})});
-      };
-      onEnter(rni,sendCode);
-      var row=el("div","row");
-      var sb=el("button","primary","Send recovery code");sb.onclick=sendCode;
-      var hv=el("button",0,"I have a code");hv.onclick=function(){resetStage="verify";lastForm="reset";note="";landing()};
-      var bk=el("button",0,"Back to join");bk.onclick=function(){landMode="join";resetStage="request";lastForm="join";note="";landing()};
-      row.appendChild(sb);row.appendChild(hv);row.appendChild(bk);
-      rp.appendChild(row);
-    }else{
-      var rci=el("input");rci.placeholder="Recovery code (XXXX-XXXX)";rci.maxLength=16;rci.autocapitalize="characters";rci.autocomplete="off";rci.setAttribute("aria-label","Recovery code");
-      var rpi=el("input");rpi.type="password";rpi.inputMode="numeric";rpi.placeholder="New PIN (4–12 digits)";rpi.maxLength=12;rpi.autocomplete="new-password";rpi.setAttribute("aria-label","New PIN");
-      var rpi2=el("input");rpi2.type="password";rpi2.inputMode="numeric";rpi2.placeholder="Confirm new PIN";rpi2.maxLength=12;rpi2.autocomplete="new-password";rpi2.setAttribute("aria-label","Confirm new PIN");
-      var submitReset=function(){
-        var n=rni.value.replace(/\s+/g," ").trim(),rc=rci.value.trim(),p1=rpi.value.trim(),p2=rpi2.value.trim();
-        draftName=n;if(hni)hni.value=n;
-        if(!n){st.textContent="Enter your name.";return}
-        if(!rc){st.textContent="Enter the recovery code sent to you.";return}
-        if(!/^\d{4,12}$/.test(p1)){st.textContent="Your new PIN must be 4 to 12 digits.";return}
-        if(p1!==p2){st.textContent="The two PINs don’t match.";return}
-        lastForm="reset";note="";st.textContent="Resetting PIN…";
-        open(function(){send({t:"reset",name:n,recovery:rc,pin:p1})});
-      };
-      onEnter(rni,submitReset);onEnter(rci,submitReset);onEnter(rpi,submitReset);onEnter(rpi2,submitReset);
-      var row=el("div","row");
-      var rb=el("button","primary","Reset PIN");rb.onclick=submitReset;
-      var rs=el("button",0,"Resend code");rs.onclick=function(){resetStage="request";lastForm="reset";note="";landing()};
-      var bk=el("button",0,"Back to join");bk.onclick=function(){landMode="join";resetStage="request";lastForm="join";note="";landing()};
-      row.appendChild(rb);row.appendChild(rs);row.appendChild(bk);
-      rp.appendChild(rci);rp.appendChild(rpi);rp.appendChild(rpi2);rp.appendChild(row);
-    }
-    rp.appendChild(st);app.appendChild(rp);
-  }else{
-    var j=el("div","panel");j.appendChild(el("h2",0,"Join a game"));
-    if(contactPrompt&&contactPrompt.action==="join"){
-      contactSection(j,st,"Confirm & Join",function(ct,cv){
-        lastForm="join";note="";st.textContent="Joining…";
-        open(function(){send({t:"join",code:code,name:contactPrompt.name,pin:myPin,contactType:ct,contact:cv})});
-      });
-    }else{
-      var ci=el("input");ci.placeholder="Game code";ci.maxLength=4;ci.autocapitalize="characters";ci.value=draftCode;ci.setAttribute("aria-label","Game code");
-      ci.oninput=function(){draftCode=ci.value};
-      ni=el("input");ni.placeholder="Your name";ni.maxLength=20;ni.value=draftName;ni.setAttribute("aria-label","Your name");
-      ni.oninput=function(){draftName=ni.value;if(hni)hni.value=ni.value};
-      var pi=el("input");pi.type="password";pi.inputMode="numeric";pi.placeholder="PIN (4–12 digits)";pi.maxLength=12;pi.autocomplete="off";pi.setAttribute("aria-label","PIN");
-      var submitJoin=function(){
-        var c=ci.value.trim().toUpperCase(),n=ni.value.replace(/\s+/g," ").trim(),p=pi.value.trim();
-        draftCode=c;draftName=n;if(hni)hni.value=n;
-        if(!/^[A-Z]{4}$/.test(c)){st.textContent="Enter the 4-letter code from the host’s screen.";return}
-        if(!n){st.textContent="Enter your name.";return}
-        if(!/^\d{4,12}$/.test(p)){st.textContent="Enter a 4–12 digit PIN.";return}
-        code=c;me=n;myPin=p;lastForm="join";note="";st.textContent="Joining…";
-        open(function(){send({t:"join",code:c,name:n,pin:p})});
-      };
-      onEnter(ci,submitJoin);onEnter(ni,submitJoin);onEnter(pi,submitJoin);
-      var row=el("div","row");
-      var jb=el("button","primary","Join");jb.onclick=submitJoin;
-      var fg=el("button",0,"Forgot PIN?");fg.onclick=function(){landMode="reset";resetStage="request";lastForm="reset";contactPrompt=null;note="";landing()};
-      row.appendChild(jb);row.appendChild(fg);
-      j.appendChild(ci);j.appendChild(ni);j.appendChild(pi);
-      j.appendChild(el("p","muted","New name? You’ll add an email or phone number for PIN recovery. Returning? Enter your PIN from any device."));
-      j.appendChild(row);
-    }
-    j.appendChild(st);app.appendChild(j);
-  }
+  hni=el("input");hni.placeholder="Your name";hni.maxLength=20;hni.value=draftName;hni.setAttribute("aria-label","Host name");
+  hni.oninput=function(){draftName=hni.value;if(ni)ni.value=hni.value};
+  var submitHost=function(){
+    var n=hni.value.replace(/\s+/g," ").trim();
+    draftName=n;if(ni)ni.value=n;
+    if(!n){hst.textContent="Enter your name.";return}
+    me=n;lastForm="host";note="";hst.textContent="Creating game…";
+    open(function(){send({t:"host",name:n})});
+  };
+  onEnter(hni,submitHost);
+  var hb=el("button","primary","Create game");hb.onclick=submitHost;
+  host.appendChild(hni);
+  host.appendChild(el("p","muted","You’ll host and play too."));
+  host.appendChild(hb);host.appendChild(hst);app.appendChild(host);
+
+  var j=el("div","panel");j.appendChild(el("h2",0,"Join a game"));
+  var ci=el("input");ci.placeholder="Game code";ci.maxLength=4;ci.autocapitalize="characters";ci.value=draftCode;ci.setAttribute("aria-label","Game code");
+  ci.oninput=function(){draftCode=ci.value};
+  ni=el("input");ni.placeholder="Your name";ni.maxLength=20;ni.value=draftName;ni.setAttribute("aria-label","Your name");
+  ni.oninput=function(){draftName=ni.value;if(hni)hni.value=ni.value};
+  var submitJoin=function(){
+    var c=ci.value.trim().toUpperCase(),n=ni.value.replace(/\s+/g," ").trim();
+    draftCode=c;draftName=n;if(hni)hni.value=n;
+    if(!/^[A-Z]{4}$/.test(c)){st.textContent="Enter the 4-letter code from the host’s screen.";return}
+    if(!n){st.textContent="Enter your name.";return}
+    code=c;me=n;lastForm="join";note="";st.textContent="Joining…";
+    open(function(){send({t:"join",code:c,name:n})});
+  };
+  onEnter(ci,submitJoin);onEnter(ni,submitJoin);
+  var jb=el("button","primary","Join");jb.onclick=submitJoin;
+  j.appendChild(ci);j.appendChild(ni);j.appendChild(jb);j.appendChild(st);app.appendChild(j);
   app.appendChild(allTime());
 }
 
