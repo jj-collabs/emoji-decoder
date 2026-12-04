@@ -44,7 +44,7 @@ input{font:inherit;width:100%;padding:10px 12px;border-radius:10px;border:2px so
 <body>
 <main id="app"></main>
 <script>
-var ws=null,role=null,me="",code="",token="",S=null,recvAt=0,lastKey="",lastGuess=0,note="",offline=false,retry=null;
+var ws=null,role=null,me="",code="",token="",S=null,recvAt=0,lastKey="",lastGuess=0,note="",offline=false,retry=null,V=null;
 var draftCode="",draftName="",lastForm="join";
 var app=document.getElementById("app");
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
@@ -61,7 +61,7 @@ function open(onopen){
   };
 }
 function reconnect(){open(function(){send(role==="host"?{t:"resume",code:code,token:token}:{t:"join",code:code,name:me,token:token})})}
-function reset(msg){clearTimeout(retry);role=null;token="";S=null;lastKey="";note=msg||"";if(ws){ws.onclose=null;ws.close()}ws=null;landing()}
+function reset(msg){clearTimeout(retry);role=null;token="";S=null;V=null;lastKey="";note=msg||"";if(ws){ws.onclose=null;ws.close()}ws=null;landing()}
 
 function onmsg(m){
   if(m.t==="hosted"){role="host";code=m.code;token=m.token;if(m.name)me=m.name}
@@ -135,10 +135,15 @@ setInterval(function(){
   var s=secsLeft();t.textContent=s+"s";t.className="timer"+(s<=10?" low":"");
 },250);
 
+function fillBoard(body){
+  body.textContent="";
+  if(!S.scores.length)body.appendChild(el("p","muted","No players yet."));
+  S.scores.forEach(function(r,i){var d=el("div","rank");d.appendChild(el("span",0,(i+1)+". "+r[0]));d.appendChild(el("span",0,r[1]+" pts"));body.appendChild(d)});
+}
 function board(title){
   var p=el("div","panel");p.appendChild(el("h2",0,title||"Scores"));
-  if(!S.scores.length)p.appendChild(el("p","muted","No players yet."));
-  S.scores.forEach(function(r,i){var d=el("div","rank");d.appendChild(el("span",0,(i+1)+". "+r[0]));d.appendChild(el("span",0,r[1]+" pts"));p.appendChild(d)});
+  var body=el("div");fillBoard(body);p.appendChild(body);
+  p._body=body;
   return p;
 }
 function card(){
@@ -147,9 +152,10 @@ function card(){
   c.appendChild(el("div","emoji",S.emoji));
   if(S.phase==="play"){
     var tm=el("div","timer",secsLeft()+"s");tm.id="t";c.appendChild(tm);
-    c.appendChild(el("div","hint",S.hint));
-    c.appendChild(el("div","muted","First correct guess wins "+S.pts+" points"));
-    c.appendChild(el("div","muted",S.feed.length?S.feed[S.feed.length-1]:" "));
+    var hintEl=el("div","hint",S.hint);c.appendChild(hintEl);
+    var ptsEl=el("div","muted","First correct guess wins "+S.pts+" points");c.appendChild(ptsEl);
+    var feedEl=el("div","muted",S.feed.length?S.feed[S.feed.length-1]:" ");c.appendChild(feedEl);
+    c._hintEl=hintEl;c._ptsEl=ptsEl;c._feedEl=feedEl;
   }else{
     c.appendChild(el("div","answer",S.answer));
     c.appendChild(el("p","muted",S.winner?S.winner+" got it first"+(S.winner===me?" (that’s you!)":"")+".":"Time’s up. Nobody got it."));
@@ -157,8 +163,8 @@ function card(){
   return c;
 }
 
-function guessControls(c,val,foc){
-  var inp=el("input");inp.id="gi";inp.placeholder="Type your guess";inp.maxLength=80;inp.autocomplete="off";inp.value=val;inp.style.marginTop="14px";inp.setAttribute("aria-label","Your guess");
+function guessControls(c){
+  var inp=el("input");inp.id="gi";inp.placeholder="Type your guess";inp.maxLength=80;inp.autocomplete="off";inp.style.marginTop="14px";inp.setAttribute("aria-label","Your guess");
   var st=el("div","status");
   var go=function(){
     var v=inp.value.trim();if(!v||Date.now()-lastGuess<700)return;lastGuess=Date.now();
@@ -169,22 +175,57 @@ function guessControls(c,val,foc){
   var sb=el("button","primary","Send guess");sb.onclick=go;
   var hb=el("button",0,"Show hint (prize drops to 2)");hb.disabled=!!S.hint;hb.onclick=function(){send({t:"hint"})};
   row.appendChild(sb);row.appendChild(hb);
-  c.appendChild(inp);c.appendChild(row);c.appendChild(st);if(foc)inp.focus();
+  c.appendChild(inp);c.appendChild(row);c.appendChild(st);
+  c._hintBtn=hb;
+}
+
+function fillLobbyPlayers(){
+  if(!V||!V.playersRow)return;
+  V.playersRow.textContent="";
+  if(role==="host"){
+    if(V.playersTitle)V.playersTitle.textContent="Players ("+S.scores.length+")";
+    if(V.startBtn)V.startBtn.disabled=!S.scores.length;
+    S.scores.forEach(function(s){V.playersRow.appendChild(el("span","chip",s[0]+(S.online.indexOf(s[0])<0?" (away)":"")))});
+    if(!S.scores.length)V.playersRow.appendChild(el("span","muted","Waiting for players to join…"));
+  }else{
+    S.online.forEach(function(n){V.playersRow.appendChild(el("span","chip",n))});
+  }
+}
+
+function updateBanners(){
+  if(!V||!V.banners)return;
+  V.banners.textContent="";
+  if(offline)V.banners.appendChild(el("div","banner","Connection lost. Reconnecting…"));
+  else if(S.hostAway&&role==="player")V.banners.appendChild(el("div","banner","The host disconnected. Waiting for them to come back…"));
+}
+
+function patchView(){
+  updateBanners();
+  if(S.phase==="lobby"){fillLobbyPlayers();return}
+  if(S.phase==="play"){
+    if(V.hintEl)V.hintEl.textContent=S.hint;
+    if(V.ptsEl)V.ptsEl.textContent="First correct guess wins "+S.pts+" points";
+    if(V.feedEl)V.feedEl.textContent=S.feed.length?S.feed[S.feed.length-1]:" ";
+    if(V.hintBtn)V.hintBtn.disabled=!!S.hint;
+  }
+  if(V.boardBody)fillBoard(V.boardBody);
 }
 
 function draw(){
   if(!role||!S){return}
-  var keep=document.getElementById("gi"),val=keep?keep.value:"",foc=document.activeElement===keep;
+  var keyIdx=S.phase==="play"||S.phase==="reveal"?S.i:-1;
+  if(V&&V.role===role&&V.phase===S.phase&&V.i===keyIdx){patchView();return}
   app.textContent="";
   var head=el("div","row");head.style.justifyContent="space-between";head.style.marginBottom="12px";
   head.appendChild(el("h1",0,"Emoji Decoder Live"));
   var chip=el("span","chip",role==="host"?me+" (host)":me);chip.appendChild(el("b",0,code));head.appendChild(chip);
   app.appendChild(head);
-  if(offline)app.appendChild(el("div","banner","Connection lost. Reconnecting…"));
-  else if(S.hostAway&&role==="player")app.appendChild(el("div","banner","The host disconnected. Waiting for them to come back…"));
-  if(role==="host")drawHost(val,foc);else drawPlayer(val,foc);
+  var banners=el("div");app.appendChild(banners);
+  V={role:role,phase:S.phase,i:keyIdx,banners:banners};
+  updateBanners();
+  if(role==="host")drawHost();else drawPlayer();
 }
-function drawHost(val,foc){
+function drawHost(){
   var p;
   if(S.phase==="lobby"){
     p=el("div","panel center");
@@ -192,14 +233,16 @@ function drawHost(val,foc){
     p.appendChild(el("p","code",code));
     var sec=el("input");sec.type="number";sec.min=15;sec.max=120;sec.value=45;sec.style.maxWidth="160px";sec.setAttribute("aria-label","Seconds per puzzle");
     p.appendChild(el("div","muted","Seconds per puzzle"));p.appendChild(sec);
-    var go=el("button","primary","Start game");go.disabled=!S.scores.length;
+    var go=el("button","primary","Start game");
     go.onclick=function(){send({t:"start",secs:parseInt(sec.value)||45})};
     p.appendChild(el("div"));p.appendChild(go);app.appendChild(p);
-    var pl=el("div","panel");pl.appendChild(el("h2",0,"Players ("+S.scores.length+")"));
+    var pl=el("div","panel"),plTitle=el("h2",0,"Players ("+S.scores.length+")");
+    pl.appendChild(plTitle);
     var r=el("div","row");
-    S.scores.forEach(function(s){r.appendChild(el("span","chip",s[0]+(S.online.indexOf(s[0])<0?" (away)":"")))});
-    if(!S.scores.length)r.appendChild(el("span","muted","Waiting for players to join…"));
-    pl.appendChild(r);app.appendChild(pl);return;
+    pl.appendChild(r);app.appendChild(pl);
+    V.startBtn=go;V.playersTitle=plTitle;V.playersRow=r;
+    fillLobbyPlayers();
+    return;
   }
   if(S.phase==="end"){
     var top=S.scores.length?S.scores[0][1]:0,win=S.scores.filter(function(s){return s[1]===top}).map(function(s){return s[0]});
@@ -208,27 +251,32 @@ function drawHost(val,foc){
     var nb=el("button","primary","New game");nb.onclick=function(){reset("")};app.appendChild(nb);return;
   }
   var cardEl=card();
-  if(S.phase==="play")guessControls(cardEl,val,foc);
+  if(S.phase==="play")guessControls(cardEl);
   app.appendChild(cardEl);
   var c=el("div","row center");c.style.marginBottom="16px";
   if(S.phase!=="play"){
     var nx=el("button","primary",S.i+1>=S.total?"Finish game":"Next puzzle");nx.onclick=function(){send({t:"next"})};c.appendChild(nx);
   }
   var en=el("button",0,"End game");en.onclick=function(){send({t:"end"})};c.appendChild(en);
-  app.appendChild(c);app.appendChild(board());
+  var bd=board();
+  app.appendChild(c);app.appendChild(bd);
+  V.hintEl=cardEl._hintEl;V.ptsEl=cardEl._ptsEl;V.feedEl=cardEl._feedEl;V.hintBtn=cardEl._hintBtn;V.boardBody=bd._body;
 }
-function drawPlayer(val,foc){
+function drawPlayer(){
   if(S.phase==="lobby"){
     var p=el("div","panel center");p.appendChild(el("h2",0,"You’re in"));
     p.appendChild(el("p","muted","Waiting for the host to start the game."));
-    var r=el("div","row center");S.online.forEach(function(n){r.appendChild(el("span","chip",n))});p.appendChild(r);
-    app.appendChild(p);return;
+    var r=el("div","row center");p.appendChild(r);app.appendChild(p);
+    V.playersRow=r;
+    fillLobbyPlayers();
+    return;
   }
   if(S.phase==="end"){app.appendChild(el("p","muted","Game over. Thanks for playing!"));app.appendChild(board("Final scores"));app.appendChild(allTime());var bh=el("button","primary","Back to home");bh.onclick=function(){reset("")};app.appendChild(bh);return}
   var c=card();
-  if(S.phase==="play")guessControls(c,val,foc);
-  app.appendChild(c);
-  app.appendChild(board());
+  if(S.phase==="play")guessControls(c);
+  var bd=board();
+  app.appendChild(c);app.appendChild(bd);
+  V.hintEl=c._hintEl;V.ptsEl=c._ptsEl;V.feedEl=c._feedEl;V.hintBtn=c._hintBtn;V.boardBody=bd._body;
 }
 landing();
 </script>
